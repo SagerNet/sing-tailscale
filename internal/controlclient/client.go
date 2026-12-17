@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-tailscale/control"
+	"github.com/sagernet/sing-tailscale/internal/identity"
 	"github.com/sagernet/sing-tailscale/internal/tailnetlock"
 	"github.com/sagernet/sing-tailscale/key"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -25,7 +26,7 @@ import (
 	N "github.com/sagernet/sing/common/network"
 )
 
-const DefaultServerURL = "https://controlplane.tailscale.com"
+const DefaultServerURL = identity.DefaultServerURL
 
 type SessionOptions struct {
 	ServerURL      string

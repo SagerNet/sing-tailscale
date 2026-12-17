@@ -22,7 +22,7 @@ type subscription struct {
 
 func (s *Session) subscribe(ctx context.Context, discoKey key.DiscoPublic) bool {
 	ctx, cancel := context.WithCancel(ctx)
-	sub := subscription{Session: s, nodeKey: s.profile.Load().NodeKey.Public(), discoKey: discoKey}
+	sub := subscription{Session: s, nodeKey: s.profile.NodeKey().Public(), discoKey: discoKey}
 	updates := make(chan Event)
 	var workers sync.WaitGroup
 	workers.Go(func() {
@@ -99,10 +99,15 @@ func (s *subscription) poll(ctx context.Context, updates chan<- Event) {
 		first := true
 		err := s.Client.Watch(ctx, s.request(), func(network *control.NetworkMap) error {
 			retry = 0
-			if first && s.info.Load() != nil {
-				s.notify()
+			if first {
+				if err := s.profile.Update(network); err != nil {
+					s.options.Logger.Error(E.Cause(err, "save Tailscale profile"))
+				}
+				if s.info.Load() != nil {
+					s.notify()
+				}
+				first = false
 			}
-			first = false
 			if !sendEvent(ctx, updates, MapUpdated{Network: network}) {
 				return ctx.Err()
 			}

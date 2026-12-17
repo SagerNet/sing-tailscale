@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/service/filemanager"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -28,7 +29,7 @@ func (a *Authority) Bootstrap(ctx context.Context, genesis []byte) error {
 	if slices.Contains(a.disallowed, current.trust.id) {
 		return E.New("retired Tailnet Lock authority")
 	}
-	return a.commit(ctx, current, a.disallowed)
+	return a.commit(ctx, current)
 }
 
 func (a *Authority) Disable(ctx context.Context, secret []byte) error {
@@ -40,11 +41,26 @@ func (a *Authority) Disable(ctx context.Context, secret []byte) error {
 		derived := argon2.Key(secret, []byte("tailscale network-lock disablement salt"), 4, 16*1024, 4, 32)
 		for _, value := range current.trust.disablementValues {
 			if subtle.ConstantTimeCompare(derived, value) == 1 {
-				return a.commit(ctx, nil, append(a.disallowed, current.trust.id))
+				return a.retire(ctx, current.trust.id)
 			}
 		}
 	}
 	return E.New("invalid Tailnet Lock disablement secret")
+}
+
+func (a *Authority) retire(ctx context.Context, id string) error {
+	disallowed := append(a.disallowed, id)
+	if err := a.saveDisallowed(disallowed); err != nil {
+		return err
+	}
+	if a.directory != "" {
+		if err := filemanager.RemoveAll(ctx, a.directory); err != nil {
+			return E.Cause(err, "remove Tailnet Lock history")
+		}
+	}
+	a.disallowed = disallowed
+	a.active.Store(nil)
+	return nil
 }
 
 func (a *Authority) Ancestors() []string {
@@ -71,7 +87,7 @@ func (a *Authority) Merge(ctx context.Context, offer Offer) ([][]byte, error) {
 	next := current
 	if len(offer.MissingAUMs) != 0 {
 		var err error
-		next, err = verifyHistory(slices.Concat(current.chain, offer.MissingAUMs), true)
+		next, err = verifyHistory(slices.Concat(current.updates, offer.MissingAUMs), true)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +105,7 @@ func (a *Authority) Merge(ctx context.Context, offer Offer) ([][]byte, error) {
 		return nil, E.New("no shared Tailnet Lock history")
 	}
 	if next != current {
-		if err := a.commit(ctx, next, a.disallowed); err != nil {
+		if err := a.commit(ctx, next); err != nil {
 			return nil, err
 		}
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Session) register(ctx context.Context, interactive bool) {
-	privateKey := s.profile.Load().NodeKey
+	privateKey := s.profile.NodeKey()
 	request := RegisterRequest{
 		Hostinfo:  &s.options.Hostinfo,
 		Ephemeral: s.options.Ephemeral,
@@ -57,8 +57,13 @@ func (s *Session) register(ctx context.Context, interactive bool) {
 			retry = 0
 		default:
 			s.maps.stop()
-			if err := s.setNodeKey(privateKey); err != nil {
-				s.options.Logger.Error(E.Cause(err, "save node identity"))
+			if privateKey != s.profile.NodeKey() {
+				s.info.Store(nil)
+				user := response.Login
+				user.ID = response.User.ID
+				if err := s.profile.Register(privateKey, user); err != nil {
+					s.options.Logger.Error(E.Cause(err, "save node identity"))
+				}
 			}
 			s.registered = &Registered{NodeKey: privateKey, MachineAuthorized: response.MachineAuthorized}
 			sendEvent(ctx, s.events, *s.registered)
@@ -67,20 +72,8 @@ func (s *Session) register(ctx context.Context, interactive bool) {
 	}
 }
 
-func (s *Session) setNodeKey(privateKey key.NodePrivate) error {
-	current := s.profile.Load()
-	if current.NodeKey == privateKey {
-		return nil
-	}
-	profile := *current
-	profile.NodeKey = privateKey
-	s.info.Store(nil)
-	s.profile.Store(&profile)
-	return profile.Save(s.ctx, s.options.StateDirectory)
-}
-
 func (s *Session) expire(ctx context.Context) error {
-	privateKey := s.profile.Load().NodeKey
+	privateKey := s.profile.NodeKey()
 	if privateKey.IsZero() {
 		return nil
 	}
@@ -103,7 +96,8 @@ func (s *Session) Logout(ctx context.Context) (bool, error) {
 	}
 	s.stopWorkers()
 	s.registered = nil
-	err := s.setNodeKey(key.NodePrivate{})
+	s.info.Store(nil)
+	err := s.profile.Logout()
 	s.Login(true)
 	if err != nil {
 		return true, E.Cause(err, "clear node identity")

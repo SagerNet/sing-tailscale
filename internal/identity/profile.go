@@ -2,117 +2,111 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io/fs"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 
+	"github.com/sagernet/sing-tailscale/control"
 	"github.com/sagernet/sing-tailscale/internal/tailnetlock"
 	"github.com/sagernet/sing-tailscale/key"
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/service/filemanager"
 )
 
+const DefaultServerURL = "https://controlplane.tailscale.com"
+
 type Profile struct {
-	tailnetlock.Identity
-	ControlURL string
 	MachineKey key.MachinePrivate
-	NodeKey    key.NodePrivate `json:",omitzero"`
+	nodeKey    atomic.Pointer[key.NodePrivate]
+	lock       tailnetlock.Identity
+	state      *state
 }
 
 func Open(ctx context.Context, directory, server string) (*Profile, *tailnetlock.Authority, error) {
-	profile, legacyID, err := load(ctx, directory, server)
-	if err != nil {
-		return nil, nil, err
+	p := new(Profile)
+	var profileID string
+	var privateKey key.NodePrivate
+	if directory != "" {
+		state, err := readState(ctx, directory, controlURL(server))
+		if err != nil {
+			return nil, nil, err
+		}
+		p.state = state
+		profileID = state.id
+		if data := state.entries["_machinekey"]; len(data) != 0 {
+			if err = p.MachineKey.UnmarshalText(data); err != nil {
+				return nil, nil, E.Cause(err, "decode machine key")
+			}
+		}
+		p.lock = state.config.Identity
+		privateKey = state.config.PrivateNodeKey
 	}
-	authority, err := profile.Identity.Open(ctx, directory)
+	if p.MachineKey.IsZero() {
+		p.MachineKey = key.NewMachine()
+	}
+	p.nodeKey.Store(&privateKey)
+	authority, err := p.lock.Open(ctx, directory, profileID, p.saveDisallowed)
 	if err != nil {
 		return nil, nil, E.Cause(err, "open Tailnet Lock authority")
 	}
-	if legacyID != "" {
-		if err = authority.ImportLegacy(ctx, directory, legacyID); err != nil {
-			return nil, nil, E.Cause(err, "import Tailnet Lock authority")
-		}
-		if err = profile.Save(ctx, directory); err != nil {
-			return nil, nil, E.Cause(err, "migrate node identity")
-		}
-	}
-	return profile, authority, nil
+	return p, authority, nil
 }
 
-func load(ctx context.Context, directory, server string) (*Profile, string, error) {
+func controlURL(server string) string {
 	server = strings.TrimRight(server, "/")
-	if directory != "" {
-		data, err := filemanager.ReadFile(ctx, filepath.Join(directory, "identity.json"))
-		switch {
-		case err == nil:
-			var profile Profile
-			if err = json.Unmarshal(data, &profile); err != nil {
-				return nil, "", E.Cause(err, "decode node identity")
-			}
-			if profile.MachineKey.IsZero() {
-				return nil, "", E.New("missing machine key in node identity")
-			}
-			if profile.ControlURL == server {
-				return &profile, "", nil
-			}
-		case errors.Is(err, fs.ErrNotExist):
-			profile, legacyID, err := loadLegacy(ctx, directory, server)
-			if err != nil || profile != nil {
-				return profile, legacyID, err
-			}
-		default:
-			return nil, "", E.Cause(err, "read node identity")
-		}
+	if server == "" || server == "https://login.tailscale.com" {
+		return DefaultServerURL
 	}
-	return &Profile{ControlURL: server, MachineKey: key.NewMachine()}, "", nil
+	return server
 }
 
-func loadLegacy(ctx context.Context, directory, server string) (*Profile, string, error) {
-	data, err := filemanager.ReadFile(ctx, filepath.Join(directory, "tailscaled.state"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "", nil
-	}
-	if err != nil {
-		return nil, "", E.Cause(err, "read tailscaled state")
-	}
-	var entries map[string][]byte
-	if err = json.Unmarshal(data, &entries); err != nil {
-		return nil, "", E.Cause(err, "decode tailscaled state")
-	}
-	name := string(entries["_current-profile"])
-	if len(entries[name]) == 0 {
-		return nil, "", nil
-	}
-	var prefs struct {
-		ControlURL string
-		LoggedOut  bool
-		Config     struct {
-			tailnetlock.Identity
-			PrivateNodeKey key.NodePrivate
-		}
-	}
-	if err = json.Unmarshal(entries[name], &prefs); err != nil {
-		return nil, "", E.Cause(err, "decode active Tailscale profile")
-	}
-	if prefs.LoggedOut || prefs.Config.PrivateNodeKey.IsZero() || strings.TrimRight(prefs.ControlURL, "/") != server {
-		return nil, "", nil
-	}
-	profile := &Profile{Identity: prefs.Config.Identity, ControlURL: server, NodeKey: prefs.Config.PrivateNodeKey}
-	if err = profile.MachineKey.UnmarshalText(entries["_machinekey"]); err != nil {
-		return nil, "", E.Cause(err, "decode machine key")
-	}
-	return profile, strings.TrimPrefix(name, "profile-"), nil
+func (p *Profile) NodeKey() key.NodePrivate {
+	return *p.nodeKey.Load()
 }
 
-func (p *Profile) Save(ctx context.Context, directory string) error {
-	if directory == "" {
+func (p *Profile) Register(privateKey key.NodePrivate, user control.UserProfile) error {
+	p.nodeKey.Store(&privateKey)
+	s := p.state
+	if s == nil {
 		return nil
 	}
-	data, err := json.Marshal(p)
-	if err != nil {
-		return err
+	s.config.PrivateNodeKey = privateKey
+	s.config.Identity = p.lock
+	if user.LoginName != "" {
+		s.config.UserProfile = user
 	}
-	return filemanager.WriteFile(ctx, filepath.Join(directory, "identity.json"), data, 0o600)
+	s.entries["_machinekey"], _ = p.MachineKey.MarshalText()
+	return s.save()
+}
+
+func (p *Profile) Update(network *control.NetworkMap) error {
+	s := p.state
+	if s == nil || s.config.NodeID == network.Self.StableID {
+		return nil
+	}
+	s.config.NodeID = network.Self.StableID
+	if user, ok := network.UserProfiles[network.Self.User]; ok {
+		s.config.UserProfile = user
+	}
+	return s.save()
+}
+
+func (p *Profile) Logout() error {
+	p.nodeKey.Store(new(key.NodePrivate))
+	s := p.state
+	if s == nil {
+		return nil
+	}
+	delete(s.entries, "_current-profile")
+	delete(s.entries, "profile-"+s.id)
+	delete(s.profiles, s.id)
+	s.config = config{}
+	return s.write()
+}
+
+func (p *Profile) saveDisallowed(ids []string) error {
+	p.lock.DisallowedTKAStateIDs = ids
+	if p.state == nil {
+		return nil
+	}
+	p.state.config.DisallowedTKAStateIDs = ids
+	return p.state.save()
 }

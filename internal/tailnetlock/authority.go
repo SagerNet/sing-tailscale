@@ -198,6 +198,7 @@ func (u *update) apply(parent trust) (trust, error) {
 }
 
 type history struct {
+	updates   [][]byte
 	chain     [][]byte
 	hashes    []string
 	ancestors []string
@@ -225,6 +226,7 @@ func (r *record) preferred(other *record) bool {
 
 func verifyHistory(records [][]byte, trustedAnchor bool) (*history, error) {
 	var root *record
+	result := &history{}
 	children := make(map[string][]*record)
 	seen := make(map[[blake2s.Size]byte]bool, len(records))
 	for _, raw := range records {
@@ -233,6 +235,7 @@ func verifyHistory(records [][]byte, trustedAnchor bool) (*history, error) {
 			continue
 		}
 		seen[hash] = true
+		result.updates = append(result.updates, raw)
 		r := &record{raw: raw, hash: hash}
 		if err := decoder.Unmarshal(raw, &r.update); err != nil {
 			return nil, E.Cause(err, "decode authority update")
@@ -283,7 +286,6 @@ func verifyHistory(records [][]byte, trustedAnchor bool) (*history, error) {
 	if len(queue) != len(seen) {
 		return nil, E.New("authority update does not extend a trusted parent")
 	}
-	result := &history{}
 	for r := root; r != nil; r = r.winner {
 		result.chain = append(result.chain, r.raw)
 		hash := hashEncoding.EncodeToString(r.hash[:])

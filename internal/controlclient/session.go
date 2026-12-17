@@ -56,7 +56,7 @@ type networkReport struct {
 type Session struct {
 	*Client
 	ctx        context.Context
-	profile    atomic.Pointer[identity.Profile]
+	profile    *identity.Profile
 	registered *Registered
 	events     chan Event
 	login      operation
@@ -83,14 +83,13 @@ func NewSession(ctx context.Context, options SessionOptions) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{
+	return &Session{
 		Client:  client,
 		ctx:     ctx,
+		profile: profile,
 		events:  make(chan Event),
 		changes: make(chan struct{}, 1),
-	}
-	s.profile.Store(profile)
-	return s, nil
+	}, nil
 }
 
 func (s *Session) Events() <-chan Event {
@@ -212,7 +211,7 @@ func (s *Session) notify() {
 }
 
 func (s *Session) SetDNS(ctx context.Context, name, value string) error {
-	return s.Client.SetDNS(ctx, s.profile.Load().NodeKey.Public(), name, value)
+	return s.Client.SetDNS(ctx, s.profile.NodeKey().Public(), name, value)
 }
 
 type backoff time.Duration

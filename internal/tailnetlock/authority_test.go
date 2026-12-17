@@ -27,10 +27,18 @@ func TestTailnetLockInteroperability(t *testing.T) {
 	ctx, directory := t.Context(), t.TempDir()
 	var identity tailnetlock.Identity
 	copy(identity.NetworkLockKey[:], ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
-	authority, err := identity.Open(ctx, directory)
-	if err != nil {
-		t.Fatal(err)
+	open := func() *tailnetlock.Authority {
+		t.Helper()
+		authority, err := identity.Open(ctx, directory, "2aa1", func(ids []string) error {
+			identity.DisallowedTKAStateIDs = ids
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return authority
 	}
+	authority := open()
 	if err = authority.Bootstrap(ctx, vectors.GenesisAUM); err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +64,10 @@ func TestTailnetLockInteroperability(t *testing.T) {
 		if len(missing) != 0 || authority.Head() != step.offer.Head {
 			t.Fatal("authority did not converge")
 		}
+		authority = open()
+		if authority.Head() != step.offer.Head {
+			t.Fatal("authority head changed on reopen")
+		}
 		rejected, err := authority.VerifyNodes(vectors.Current, peers)
 		if err != nil {
 			t.Fatal(err)
@@ -70,9 +82,9 @@ func TestTailnetLockInteroperability(t *testing.T) {
 	if err = authority.Disable(ctx, []byte("test vector")); err != nil {
 		t.Fatal(err)
 	}
-	authority, err = identity.Open(ctx, directory)
-	if err != nil {
-		t.Fatal(err)
+	authority = open()
+	if authority.Head() != "" {
+		t.Fatal("retired authority is still active")
 	}
 	if err = authority.Bootstrap(ctx, vectors.GenesisAUM); err == nil {
 		t.Fatal("accepted retired authority")

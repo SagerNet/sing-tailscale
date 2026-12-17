@@ -5,15 +5,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io/fs"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
 
 	E "github.com/sagernet/sing/common/exceptions"
-	"github.com/sagernet/sing/service/filemanager"
 )
 
 var ErrUnverified = E.New("unverified Tailnet Lock state")
@@ -49,13 +45,14 @@ func (k *PrivateKey) UnmarshalText(text []byte) error {
 }
 
 type Authority struct {
-	privateKey ed25519.PrivateKey
-	path       string
-	disallowed []string
-	active     atomic.Pointer[history]
+	privateKey     ed25519.PrivateKey
+	directory      string
+	disallowed     []string
+	saveDisallowed func([]string) error
+	active         atomic.Pointer[history]
 }
 
-func (id *Identity) Open(ctx context.Context, directory string) (*Authority, error) {
+func (id *Identity) Open(ctx context.Context, directory, profileID string, saveDisallowed func([]string) error) (*Authority, error) {
 	if id.NetworkLockKey == (PrivateKey{}) {
 		_, privateKey, err := ed25519.GenerateKey(nil)
 		if err != nil {
@@ -64,65 +61,25 @@ func (id *Identity) Open(ctx context.Context, directory string) (*Authority, err
 		copy(id.NetworkLockKey[:], privateKey)
 	}
 	a := &Authority{
-		privateKey: id.NetworkLockKey[:],
-		disallowed: id.DisallowedTKAStateIDs,
+		privateKey:     id.NetworkLockKey[:],
+		disallowed:     id.DisallowedTKAStateIDs,
+		saveDisallowed: saveDisallowed,
 	}
-	if directory == "" {
+	if directory == "" || profileID == "" {
 		return a, nil
 	}
-	a.path = filepath.Join(directory, "tailnet-lock-"+hex.EncodeToString(a.privateKey[ed25519.SeedSize:])+".json")
-	data, err := filemanager.ReadFile(ctx, a.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return a, nil
-	}
+	a.directory = filepath.Join(directory, "tka-profiles", profileID)
+	current, err := readHistory(ctx, a.directory)
 	if err != nil {
-		return nil, E.Cause(err, "read Tailnet Lock state")
+		return nil, E.Cause(err, "open Tailnet Lock history")
 	}
-	var saved archive
-	err = json.Unmarshal(data, &saved)
-	if err != nil {
-		return nil, E.Cause(err, "decode Tailnet Lock state")
+	if current != nil && slices.Contains(a.disallowed, current.trust.id) {
+		return nil, E.New("retired Tailnet Lock authority")
 	}
-	for _, id := range saved.Retired {
-		if !slices.Contains(a.disallowed, id) {
-			a.disallowed = append(a.disallowed, id)
-		}
-	}
-	if len(saved.Chain) != 0 {
-		current, err := verifyHistory(saved.Chain, true)
-		if err != nil {
-			return nil, E.Cause(err, "restore Tailnet Lock authority")
-		}
-		a.active.Store(current)
-	}
+	a.active.Store(current)
 	return a, nil
 }
 
 func (a *Authority) PublicKey() string {
 	return "nlpub:" + hex.EncodeToString(a.privateKey[ed25519.SeedSize:])
-}
-
-type archive struct {
-	Chain   [][]byte `json:",omitempty"`
-	Retired []string `json:",omitempty"`
-}
-
-func (a *Authority) commit(ctx context.Context, current *history, disallowed []string) error {
-	if a.path != "" {
-		saved := archive{Retired: disallowed}
-		if current != nil {
-			saved.Chain = current.chain
-		}
-		data, err := json.Marshal(saved)
-		if err != nil {
-			return err
-		}
-		err = filemanager.WriteFile(ctx, a.path, data, 0o600)
-		if err != nil {
-			return E.Cause(err, "write Tailnet Lock state")
-		}
-	}
-	a.disallowed = disallowed
-	a.active.Store(current)
-	return nil
 }

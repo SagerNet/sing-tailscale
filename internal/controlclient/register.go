@@ -21,6 +21,8 @@ type RegisterRequest struct {
 }
 
 type RegisterResponse struct {
+	User              struct{ ID int64 }
+	Login             control.UserProfile
 	NodeKeyExpired    bool
 	MachineAuthorized bool
 	AuthURL           string
