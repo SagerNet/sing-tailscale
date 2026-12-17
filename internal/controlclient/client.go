@@ -88,10 +88,9 @@ func NewClient(options Options) (*Client, error) {
 	return client, nil
 }
 
-func (c *Client) Close() error {
+func (c *Client) closeIdleConnections() {
 	c.http.CloseIdleConnections()
 	c.noise.CloseIdleConnections()
-	return nil
 }
 
 func (c *Client) RoundTrip(request *http.Request) (*http.Response, error) {

@@ -106,14 +106,13 @@ func sendEvent(ctx context.Context, events chan<- Event, event Event) bool {
 	}
 }
 
-func (s *Session) Stop() {
-	s.login.stop()
-	s.StopWatch()
-	s.Client.Close()
-}
-
-func (s *Session) StopWatch() {
-	s.maps.stop()
+func (s *Session) Suspend(keepLogin bool) {
+	if keepLogin {
+		s.maps.stop()
+	} else {
+		s.stopWorkers()
+		s.closeIdleConnections()
+	}
 	s.clearEndpoints()
 }
 
@@ -131,7 +130,8 @@ func (s *Session) Close() error {
 			s.options.Logger.Debug(E.Cause(err, "expire ephemeral node"))
 		}
 	}
-	return s.Client.Close()
+	s.closeIdleConnections()
+	return nil
 }
 
 type operation struct {

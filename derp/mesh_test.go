@@ -78,11 +78,11 @@ func TestMesh(t *testing.T) {
 				}
 			},
 		})
-		t.Cleanup(func() { client.Close() })
 		node := &derp.Node{RegionID: 1, HostName: address.Addr().String(), DERPPort: int(address.Port())}
 		region := &derp.Region{RegionID: 1, Nodes: []*derp.Node{node}}
 		client.Update(&derp.Map{Regions: map[int]*derp.Region{1: region}}, 1)
 		client.Resume()
+		t.Cleanup(client.Suspend)
 		clients[index] = client
 	}
 	for index, local := range relays {

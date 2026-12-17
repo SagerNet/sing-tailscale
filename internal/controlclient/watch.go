@@ -98,7 +98,7 @@ func (c *Client) Watch(ctx context.Context, request MapRequest, onChange func(*c
 			lastPing = ping.URL
 			go c.answerPing(ctx, ping)
 		}
-		if c.options.OnBrowseURL != nil && update.PopBrowserURL != "" && update.PopBrowserURL != lastURL {
+		if update.PopBrowserURL != "" && update.PopBrowserURL != lastURL {
 			lastURL = update.PopBrowserURL
 			c.options.OnBrowseURL(lastURL)
 		}

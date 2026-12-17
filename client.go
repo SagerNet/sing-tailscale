@@ -235,16 +235,10 @@ func (c *Client) SetDNS(ctx context.Context, name, value string) error {
 }
 
 func (c *Client) SSHAction(ctx context.Context, url string) (*control.SSHAction, error) {
-	if !c.Snapshot().Online {
-		return nil, ErrNotReady
-	}
 	return c.control.SSHAction(ctx, url)
 }
 
 func (c *Client) ReportSSHEvent(ctx context.Context, url string, event control.SSHEvent) error {
-	if !c.Snapshot().Online {
-		return ErrNotReady
-	}
 	return c.control.ReportSSHEvent(ctx, url, event)
 }
 

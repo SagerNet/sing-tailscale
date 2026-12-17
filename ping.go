@@ -96,7 +96,7 @@ func (c *Client) controlPing(ctx context.Context, kind string, address netip.Add
 		response.PeerAPIPort = ping.PeerAPIPort
 	case "peerapi":
 		target := peer.PeerAPI(snapshot.Network.Self)
-		if c.peerDialer == nil || !target.IsValid() {
+		if !target.IsValid() {
 			return nil, E.New("PeerAPI not available")
 		}
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+target.String()+"/", nil)

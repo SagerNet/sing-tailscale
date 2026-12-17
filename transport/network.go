@@ -71,12 +71,9 @@ func readLocalNetwork(finder C.InterfaceFinder, sockets sockets) localNetwork {
 			continue
 		}
 		for _, prefix := range iface.Addresses {
-			ip := prefix.Addr().Unmap()
+			ip := prefix.Addr()
 			if !ip.IsGlobalUnicast() || tsaddr.IPv4.Contains(ip) || tsaddr.IPv6.Contains(ip) {
 				continue
-			}
-			if prefix.Addr().Is4In6() {
-				prefix = netip.PrefixFrom(ip, prefix.Bits()-96)
 			}
 			local.addresses = append(local.addresses, ip)
 			local.prefixes = append(local.prefixes, prefix.Masked())
@@ -110,6 +107,7 @@ func newNetworkSurvey(env Environment, client *derp.Client, onChange func(Networ
 	n := &networkSurvey{
 		env:      env,
 		derp:     client,
+		stun:     newSTUNClient(),
 		onChange: onChange,
 		refresh:  make(chan struct{}, 1),
 		gateway:  portmap.Config{DisableUPnP: true},
@@ -177,7 +175,7 @@ func (n *networkSurvey) run(ctx context.Context) {
 	var reported NetworkInfo
 	notify := func() {
 		info := n.local.Load()
-		if n.onChange != nil && info.changed(&reported) {
+		if info.changed(&reported) {
 			reported = *info
 			n.onChange(*info)
 		}

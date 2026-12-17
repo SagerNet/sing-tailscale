@@ -136,7 +136,7 @@ func (c *Client) release(keep bool) {
 }
 
 func (c *Client) releaseFunc(ctx context.Context) func() {
-	keep := c.options.KeepSession != nil && c.options.KeepSession(ctx)
+	keep := c.options.KeepSession(ctx)
 	return sync.OnceFunc(func() { c.release(keep) })
 }
 
@@ -189,6 +189,8 @@ func (c *Client) CloseIdleConnections() {
 }
 
 func (c *Client) InterfaceUpdated() {
+	c.access.Lock()
+	defer c.access.Unlock()
 	if session := c.session.Load(); session != nil {
 		session.InterfaceUpdated()
 	}
@@ -221,12 +223,14 @@ func (c *Client) WritePackets(packets [][]byte) [][]byte {
 func (c *Client) Close() error {
 	c.cancel()
 	c.access.Lock()
-	pending := c.opening
-	c.access.Unlock()
-	if pending != nil {
+	if pending := c.opening; pending != nil {
+		c.access.Unlock()
 		<-pending.done
+		c.access.Lock()
 	}
-	if session := c.session.Swap(nil); session != nil {
+	session := c.session.Swap(nil)
+	c.access.Unlock()
+	if session != nil {
 		return session.Close()
 	}
 	return nil

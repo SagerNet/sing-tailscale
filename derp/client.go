@@ -27,8 +27,6 @@ type ClientOptions struct {
 }
 
 type Client struct {
-	lifecycle   sync.Mutex
-	closed      bool
 	ctx         context.Context
 	cancel      context.CancelFunc
 	options     ClientOptions
@@ -134,15 +132,6 @@ func (c *Client) CheckConnections() {
 }
 
 func (c *Client) Suspend() {
-	c.lifecycle.Lock()
-	defer c.lifecycle.Unlock()
-	c.suspend()
-}
-
-func (c *Client) suspend() {
-	if c.ctx == nil {
-		return
-	}
 	c.access.Lock()
 	c.cancel()
 	c.ctx, c.cancel = nil, nil
@@ -153,25 +142,12 @@ func (c *Client) suspend() {
 }
 
 func (c *Client) Resume() {
-	c.lifecycle.Lock()
-	defer c.lifecycle.Unlock()
-	if c.closed || c.ctx != nil || c.options.Context.Err() != nil {
-		return
-	}
 	c.access.Lock()
 	defer c.access.Unlock()
 	ctx, cancel := context.WithCancel(c.options.Context)
 	c.ctx, c.cancel = ctx, cancel
 	c.wait.Go(func() { c.maintain(ctx) })
 	c.open(c.home)
-}
-
-func (c *Client) Close() error {
-	c.lifecycle.Lock()
-	defer c.lifecycle.Unlock()
-	c.closed = true
-	c.suspend()
-	return nil
 }
 
 func (c *Client) maintain(ctx context.Context) {

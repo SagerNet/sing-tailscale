@@ -56,12 +56,11 @@ func (n *node) suspend() {
 			n.runtime.Logger.Error(E.Cause(err, "suspend interface"))
 		}
 	}
+	n.control.Suspend(n.manualLogin)
 	if n.manualLogin {
-		n.control.StopWatch()
 		n.transition(StateStarting, nil)
 		return
 	}
-	n.control.Stop()
 	n.authURL = ""
 	n.transition(StateStopped, nil)
 }
@@ -81,7 +80,7 @@ func (n *node) leave() {
 }
 
 func (n *node) configure(config InterfaceConfig) error {
-	if n.runtime.Configure == nil || n.device.Suspended == config.Suspended && slices.Equal(n.device.Addresses, config.Addresses) && slices.Equal(n.device.Routes, config.Routes) {
+	if n.device.Suspended == config.Suspended && slices.Equal(n.device.Addresses, config.Addresses) && slices.Equal(n.device.Routes, config.Routes) {
 		return nil
 	}
 	if err := n.runtime.Configure(config); err != nil {

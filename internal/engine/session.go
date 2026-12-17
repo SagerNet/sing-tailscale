@@ -9,7 +9,6 @@ import (
 	"github.com/sagernet/sing-tailscale/transport"
 	"github.com/sagernet/sing-tailscale/tunnel"
 	"github.com/sagernet/sing/common/buf"
-	E "github.com/sagernet/sing/common/exceptions"
 )
 
 type Options struct {
@@ -47,7 +46,6 @@ func New(options Options) (*Session, error) {
 		WriteInbound: options.WriteInbound,
 	})
 	if err != nil {
-		paths.Close()
 		return nil, err
 	}
 	return &Session{Transport: paths, Tunnel: device}, nil
@@ -120,6 +118,8 @@ func (s *Session) BindUpdate() error {
 func (s *Session) Close() error {
 	s.access.Lock()
 	defer s.access.Unlock()
-	s.running = false
-	return E.Errors(s.Transport.Close(), s.Tunnel.Close())
+	if s.running {
+		s.Transport.Suspend()
+	}
+	return s.Tunnel.Close()
 }

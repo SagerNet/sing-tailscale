@@ -43,10 +43,9 @@ func (t *Tunnel) Ping(ctx context.Context, target netip.Addr, kind PingType) (Pi
 	id := pingID{target: target, kind: kind}
 	rand.Read(id.nonce[:])
 	var packet []byte
-	switch kind {
-	case PingTSMP:
+	if kind == PingTSMP {
 		packet = ipPacket(source, target, tsmp, append([]byte{'p'}, id.nonce[:]...))
-	case PingICMP:
+	} else {
 		message := make([]byte, 16)
 		copy(message[4:8], id.nonce[:4])
 		copy(message[8:], id.nonce[:])
@@ -65,8 +64,6 @@ func (t *Tunnel) Ping(ctx context.Context, target netip.Addr, kind PingType) (Pi
 			}))
 			packet = ipPacket(source, target, icmp6, message)
 		}
-	default:
-		return PingResult{}, E.New("unknown ping type ", kind)
 	}
 	result := make(chan uint16, 1)
 	t.pings.access.Lock()

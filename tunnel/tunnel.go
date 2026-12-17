@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"sync"
 	"sync/atomic"
 
 	"github.com/sagernet/sing-tailscale/key"
@@ -64,8 +63,7 @@ type Tunnel struct {
 	filter       packetFilter
 	pings        pingTable
 	network      atomic.Pointer[network]
-	access       sync.Mutex
-	running      bool
+	started      bool
 }
 
 type network struct {
@@ -130,15 +128,11 @@ func New(options Options) (*Tunnel, error) {
 			p.traffic.active.Store(state == device.PeerSessionEstablished)
 		}
 	})
-	if !t.discoKey.IsZero() {
-		t.device.SetPriorityMessageOnEstablishmentFunc(t.discoAdvertisement)
-	}
+	t.device.SetPriorityMessageOnEstablishmentFunc(t.discoAdvertisement)
 	return t, nil
 }
 
 func (t *Tunnel) Update(configuration Config) error {
-	t.access.Lock()
-	defer t.access.Unlock()
 	previous := t.network.Load()
 	current := &network{
 		addresses:       configuration.Addresses,
@@ -186,7 +180,7 @@ func (t *Tunnel) Update(configuration Config) error {
 		p.wireguard.SetPresharedKey(p.PresharedKey)
 	}
 	t.network.Store(current)
-	if t.running {
+	if t.started {
 		for _, p := range pending {
 			p.wireguard.Start()
 		}
@@ -195,8 +189,6 @@ func (t *Tunnel) Update(configuration Config) error {
 }
 
 func (t *Tunnel) SetAllowedIPs(nodeKey key.NodePublic, prefixes []netip.Prefix) {
-	t.access.Lock()
-	defer t.access.Unlock()
 	if p := t.network.Load().peers[nodeKey]; p != nil {
 		t.setAllowedIPs(p, prefixes)
 	}
@@ -223,26 +215,16 @@ func (t *Tunnel) Stats(nodeKey key.NodePublic) Stats {
 }
 
 func (t *Tunnel) RestartPeer(nodeKey key.NodePublic) error {
-	t.access.Lock()
-	defer t.access.Unlock()
 	p := t.network.Load().peers[nodeKey]
-	if p == nil {
-		return E.New("unknown peer ", nodeKey)
-	}
 	p.wireguard.SetEndpointFromPacket(t.bind.Endpoint(nodeKey))
 	p.wireguard.ExpireCurrentKeypairs()
-	if !t.running {
-		return nil
-	}
 	return p.wireguard.SendHandshakeInitiation(false)
 }
 
 func (t *Tunnel) Bind() error {
-	t.access.Lock()
-	defer t.access.Unlock()
-	if !t.running {
+	if !t.started {
 		err := t.device.Up()
-		t.running = err == nil
+		t.started = err == nil
 		return err
 	}
 	err := t.device.BindUpdate()
@@ -257,15 +239,10 @@ func (t *Tunnel) Bind() error {
 }
 
 func (t *Tunnel) Unbind() error {
-	t.access.Lock()
-	defer t.access.Unlock()
 	return t.device.BindClose()
 }
 
 func (t *Tunnel) Close() error {
-	t.access.Lock()
-	defer t.access.Unlock()
-	t.running = false
 	t.device.Close()
 	return nil
 }

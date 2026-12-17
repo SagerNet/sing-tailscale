@@ -21,6 +21,7 @@ import (
 	"github.com/sagernet/sing-tailscale/transport"
 	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/common/logger"
+	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/wireguard-go/conn"
 )
 
@@ -108,21 +109,30 @@ func TestPeerRelay(t *testing.T) {
 	relayPort := relayAddress.Port()
 	newNode := func(relay, lossy bool) *relayNode {
 		t.Helper()
-		env := transport.SystemEnvironment()
-		env.TLSConfig = &tls.Config{RootCAs: roots}
-		env.InterfaceFinder = control.NewDefaultInterfaceFinder()
-		listen := env.ListenPacket
-		env.ListenPacket = func(ctx context.Context, network, address string) (net.PacketConn, error) {
-			if network == "udp4" && netip.MustParseAddrPort(address).Port() == relayPort && relay {
+		listener := net.ListenConfig{Control: control.DisableUDPNetReset()}
+		env := transport.Environment{
+			Logger:          logger.NOP(),
+			Dialer:          N.SystemDialer,
+			TLSConfig:       &tls.Config{RootCAs: roots},
+			InterfaceFinder: control.NewDefaultInterfaceFinder(),
+		}
+		env.ListenPacket = func(ctx context.Context, network string, address netip.AddrPort) (net.PacketConn, error) {
+			if network == "udp4" && address.Port() == relayPort && relay {
 				return relaySocket, nil
 			}
-			socket, err := listen(ctx, network, address)
+			socket, err := listener.ListenPacket(ctx, network, address.String())
 			if err == nil && network == "udp4" && lossy {
 				return &lossySocket{PacketConn: socket}, nil
 			}
 			return socket, err
 		}
-		opt := transport.Options{Context: ctx, Environment: env, PrivateKey: key.NewNode(), DiscoKey: key.NewDisco()}
+		opt := transport.Options{
+			Context:         ctx,
+			Environment:     env,
+			PrivateKey:      key.NewNode(),
+			DiscoKey:        key.NewDisco(),
+			OnNetworkChange: func(transport.NetworkInfo) {},
+		}
 		if relay {
 			opt.RelayServerPort = &relayPort
 			opt.RelayServerStaticEndpoints = []netip.AddrPort{relayAddress}
@@ -132,7 +142,7 @@ func TestPeerRelay(t *testing.T) {
 			t.Fatal(err)
 		}
 		n := &relayNode{Transport: paths, config: peer.Config{Key: opt.PrivateKey.Public(), DiscoKey: opt.DiscoKey.Public(), HomeDERP: 1}, packets: make(chan []byte, 1)}
-		t.Cleanup(func() { n.Close(); n.wait.Wait() })
+		t.Cleanup(func() { n.Suspend(); n.wait.Wait() })
 		n.open(t)
 		return n
 	}

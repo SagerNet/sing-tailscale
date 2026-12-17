@@ -51,7 +51,7 @@ func (t *Tunnel) handleTSMP(peer *peerState, p *packet) {
 			t.pings.complete(pingID{p.source.Addr(), PingTSMP, [8]byte(payload[1:9])}, peerAPIPort)
 		}
 	case 'a':
-		if len(payload) >= 33 && t.onDiscoKey != nil {
+		if len(payload) >= 33 {
 			t.onDiscoKey(peer.Key, key.DiscoPublic(payload[1:33]))
 		}
 	}

@@ -21,24 +21,9 @@ type Environment struct {
 	Dialer          N.Dialer
 	Lookup          func(context.Context, string) ([]netip.Addr, error)
 	TLSConfig       *tls.Config
-	ListenPacket    func(context.Context, string, string) (net.PacketConn, error)
+	ListenPacket    func(context.Context, string, netip.AddrPort) (net.PacketConn, error)
 	InterfaceFinder control.InterfaceFinder
 	DefaultGateway  func() netip.Addr
-}
-
-func SystemEnvironment() Environment {
-	finder := control.NewDefaultInterfaceFinder()
-	finder.Update()
-	config := net.ListenConfig{Control: control.DisableUDPNetReset()}
-	return Environment{
-		Logger: logger.NOP(),
-		Dialer: N.SystemDialer,
-		Lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		},
-		ListenPacket:    config.ListenPacket,
-		InterfaceFinder: finder,
-	}
 }
 
 type Options struct {
@@ -66,7 +51,6 @@ type Transport struct {
 	ctx       context.Context
 	env       Environment
 	lifecycle sync.Mutex
-	closed    bool
 	cancel    context.CancelFunc
 	wait      sync.WaitGroup
 	bind      Bind
@@ -131,12 +115,6 @@ func (t *Transport) Update(config Config) {
 func (t *Transport) Resume() error {
 	t.lifecycle.Lock()
 	defer t.lifecycle.Unlock()
-	if t.closed || t.ctx.Err() != nil {
-		return net.ErrClosed
-	}
-	if t.cancel != nil {
-		return nil
-	}
 	ctx, cancel := context.WithCancel(t.ctx)
 	if t.relay != nil {
 		if err := t.relay.resume(ctx, t.env); err != nil {
@@ -154,13 +132,6 @@ func (t *Transport) Resume() error {
 func (t *Transport) Suspend() {
 	t.lifecycle.Lock()
 	defer t.lifecycle.Unlock()
-	t.suspend()
-}
-
-func (t *Transport) suspend() {
-	if t.cancel == nil {
-		return
-	}
 	t.cancel()
 	t.bind.close()
 	t.derp.Suspend()
@@ -191,12 +162,4 @@ func (t *Transport) ResetPeer(node key.NodePublic) {
 
 func (t *Transport) SendDERP(region int, node key.NodePublic, packet []byte) error {
 	return t.derp.Send(region, node, packet)
-}
-
-func (t *Transport) Close() error {
-	t.lifecycle.Lock()
-	defer t.lifecycle.Unlock()
-	t.closed = true
-	t.suspend()
-	return t.derp.Close()
 }

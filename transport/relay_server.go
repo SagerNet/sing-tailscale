@@ -53,6 +53,7 @@ func newRelayServer(port uint16, static []netip.AddrPort) *relayServer {
 		privateKey: privateKey,
 		publicKey:  privateKey.Public(),
 		static:     static,
+		stun:       newSTUNClient(),
 		byVNI:      make(map[uint32]*allocation),
 		byClients:  make(map[[2]key.DiscoPublic]*allocation),
 	}

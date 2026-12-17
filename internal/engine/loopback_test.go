@@ -18,6 +18,8 @@ import (
 	"github.com/sagernet/sing-tun/gtcpip/checksum"
 	"github.com/sagernet/sing-tun/gtcpip/header"
 	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/control"
+	"github.com/sagernet/sing/common/logger"
 )
 
 type loopbackNode struct {
@@ -38,13 +40,16 @@ func newNode(t *testing.T, ipv4, ipv6 string, hybrid bool) *loopbackNode {
 		},
 		packets: make(chan []byte, 8),
 	}
-	environment := transport.SystemEnvironment()
-	environment.ListenPacket = func(_ context.Context, network, address string) (net.PacketConn, error) {
+	environment := transport.Environment{
+		Logger:          logger.NOP(),
+		InterfaceFinder: control.NewDefaultInterfaceFinder(),
+	}
+	environment.ListenPacket = func(_ context.Context, network string, address netip.AddrPort) (net.PacketConn, error) {
 		ip := net.IPv4(127, 0, 0, 1)
 		if network == "udp6" {
 			ip = net.IPv6loopback
 		}
-		socket, err := net.ListenUDP(network, &net.UDPAddr{IP: ip, Port: int(netip.MustParseAddrPort(address).Port())})
+		socket, err := net.ListenUDP(network, &net.UDPAddr{IP: ip, Port: int(address.Port())})
 		if err != nil {
 			return nil, err
 		}
@@ -57,10 +62,11 @@ func newNode(t *testing.T, ipv4, ipv6 string, hybrid bool) *loopbackNode {
 	var err error
 	n.Session, err = engine.New(engine.Options{
 		Transport: transport.Options{
-			Environment: environment,
-			Context:     t.Context(),
-			PrivateKey:  nodeKey,
-			DiscoKey:    discoKey,
+			Environment:     environment,
+			Context:         t.Context(),
+			PrivateKey:      nodeKey,
+			DiscoKey:        discoKey,
+			OnNetworkChange: func(transport.NetworkInfo) {},
 		},
 		PeerAPIPort: 52525,
 		WriteInbound: func(batch []*buf.Buffer) error {

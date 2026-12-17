@@ -39,7 +39,6 @@ type node struct {
 func (n *node) run(c *Client) {
 	defer close(c.done)
 	defer func() {
-		n.control.Stop()
 		n.leave()
 		n.authURL = ""
 		n.transition(StateStopped, nil)
@@ -111,9 +110,7 @@ func (n *node) handle(event controlclient.Event, suspended bool) {
 	case controlclient.LoginRequired:
 		n.authURL = update.URL
 		n.notify()
-		if n.runtime.OnBrowseURL != nil {
-			n.runtime.OnBrowseURL(update.URL)
-		}
+		n.runtime.OnBrowseURL(update.URL)
 	case controlclient.Registered:
 		if n.session != nil && n.nodeKey != update.NodeKey.Public() {
 			n.leave()

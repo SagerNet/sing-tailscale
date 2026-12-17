@@ -59,10 +59,7 @@ func (c *Client) dialNode(ctx context.Context, node *Node) (net.Conn, string, er
 	if destination.Port == 0 {
 		destination.Port = 443
 	}
-	config := &tls.Config{}
-	if c.options.TLSConfig != nil {
-		config = c.options.TLSConfig.Clone()
-	}
+	config := c.options.TLSConfig.Clone()
 	config.ServerName = node.HostName
 	config.NextProtos = []string{"http/1.1"}
 	if pin, pinned := strings.CutPrefix(node.CertName, "sha256-raw:"); pinned {

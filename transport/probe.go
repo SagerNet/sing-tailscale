@@ -22,6 +22,10 @@ type stunRequest struct {
 	reply  chan netip.AddrPort
 }
 
+func newSTUNClient() stunClient {
+	return stunClient{pending: make(map[[12]byte]stunRequest)}
+}
+
 func (n *stunClient) receive(source netip.AddrPort, packet []byte) {
 	tx, mapped, err := stun.ParseResponse(packet)
 	if err != nil {
@@ -46,9 +50,6 @@ func (n *stunClient) probe(ctx context.Context, sockets sockets, server netip.Ad
 	packet := stun.Request(tx)
 	reply := make(chan netip.AddrPort, 1)
 	n.access.Lock()
-	if n.pending == nil {
-		n.pending = make(map[[12]byte]stunRequest)
-	}
 	n.pending[tx] = stunRequest{server: server, reply: reply}
 	n.access.Unlock()
 	defer func() {

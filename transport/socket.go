@@ -14,9 +14,9 @@ import (
 )
 
 type udpConn interface {
-	net.PacketConn
 	ReadFromUDPAddrPort([]byte) (int, netip.AddrPort, error)
 	WriteToUDPAddrPort([]byte, netip.AddrPort) (int, error)
+	Close() error
 }
 
 type packetAdapter struct {
@@ -42,7 +42,7 @@ func (env Environment) listen(ctx context.Context, network string, address netip
 	var err error
 	local := env.ListenPacket != nil
 	if local {
-		conn, err = env.ListenPacket(ctx, network, address.String())
+		conn, err = env.ListenPacket(ctx, network, address)
 	} else {
 		conn, err = env.Dialer.ListenPacket(ctx, M.Socksaddr{Addr: address.Addr()})
 	}

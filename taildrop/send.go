@@ -35,10 +35,8 @@ func Send(ctx context.Context, dialer N.Dialer, target netip.AddrPort, file File
 	if file.Size >= 0 {
 		remaining = io.LimitReader(remaining, file.Size-offset)
 	}
-	if progress != nil {
-		progress(offset)
-		remaining = &progressReader{Reader: remaining, sent: offset, progress: progress}
-	}
+	progress(offset)
+	remaining = &progressReader{Reader: remaining, sent: offset, progress: progress}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, fileURL, io.NopCloser(remaining))
 	if err != nil {
 		return err

@@ -7,7 +7,6 @@ import (
 
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
-	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -42,9 +41,6 @@ func unmapNAT64(address netip.Addr) netip.Addr {
 type nat64Dialer struct{ N.Dialer }
 
 func (d nat64Dialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
-	if !destination.Addr.IsValid() {
-		return nil, E.New("invalid destination: ", destination)
-	}
 	mapped := M.SocksaddrFrom(mapNAT64(destination.Addr), destination.Port)
 	rawConn, err := d.Dialer.DialContext(ctx, network, mapped)
 	if err != nil {
