@@ -3,7 +3,6 @@ package certificate
 import (
 	"context"
 	"crypto/tls"
-	"encoding/pem"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -105,14 +104,18 @@ func (m *Manager) Get(ctx context.Context, name string, minValidity time.Duratio
 		if err != nil {
 			return nil, err
 		}
-		data := append(fresh.PrivateKeyPEM, fresh.CertificatePEM...)
-		err = filemanager.WriteFile(m.ctx, m.path(domain)+".pair.pem", data, 0o600)
+		m.access.Lock()
+		defer m.access.Unlock()
+		path := m.path(domain)
+		err = filemanager.WriteFile(m.ctx, path+".key", fresh.PrivateKeyPEM, 0o600)
+		if err != nil {
+			return nil, E.Cause(err, "save certificate private key")
+		}
+		err = filemanager.WriteFile(m.ctx, path+".crt", fresh.CertificatePEM, 0o644)
 		if err != nil {
 			return nil, E.Cause(err, "save certificate")
 		}
-		m.access.Lock()
 		m.cachePair(domain, fresh)
-		m.access.Unlock()
 		return fresh, nil
 	})
 	m.access.Unlock()
@@ -142,29 +145,16 @@ func (m *Manager) cached(domain string) (*cachedPair, error) {
 		return nil, E.New("invalid certificate domain")
 	}
 	path := m.path(domain)
-	data, err := filemanager.ReadFile(m.ctx, path+".pair.pem")
-	var certPEM, keyPEM []byte
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		certPEM, err = filemanager.ReadFile(m.ctx, path+".crt")
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
+	var keyPEM []byte
+	certPEM, err := filemanager.ReadFile(m.ctx, path+".crt")
+	if err == nil {
 		keyPEM, err = filemanager.ReadFile(m.ctx, path+".key")
-		if err != nil {
-			return nil, err
-		}
-	case err != nil:
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
-	default:
-		key, chain := pem.Decode(data)
-		if key == nil {
-			return nil, E.New("invalid certificate file")
-		}
-		certPEM, keyPEM = chain, pem.EncodeToMemory(key)
 	}
 	pair, err := parsePair(domain, certPEM, keyPEM)
 	if err != nil {
