@@ -57,7 +57,7 @@ func (s *Session) register(ctx context.Context, interactive bool) {
 			retry = 0
 		default:
 			s.maps.stop()
-			if err := s.save(privateKey); err != nil {
+			if err := s.setNodeKey(privateKey); err != nil {
 				s.options.Logger.Error(E.Cause(err, "save node identity"))
 			}
 			s.registered = &Registered{NodeKey: privateKey, MachineAuthorized: response.MachineAuthorized}
@@ -67,12 +67,14 @@ func (s *Session) register(ctx context.Context, interactive bool) {
 	}
 }
 
-func (s *Session) save(privateKey key.NodePrivate) error {
-	profile := *s.profile.Load()
-	if profile.NodeKey != privateKey {
-		s.info.Store(nil)
+func (s *Session) setNodeKey(privateKey key.NodePrivate) error {
+	current := s.profile.Load()
+	if current.NodeKey == privateKey {
+		return nil
 	}
+	profile := *current
 	profile.NodeKey = privateKey
+	s.info.Store(nil)
 	s.profile.Store(&profile)
 	return profile.Save(s.ctx, s.options.StateDirectory)
 }
@@ -101,7 +103,7 @@ func (s *Session) Logout(ctx context.Context) (bool, error) {
 	}
 	s.stopWorkers()
 	s.registered = nil
-	err := s.save(key.NodePrivate{})
+	err := s.setNodeKey(key.NodePrivate{})
 	s.Login(true)
 	if err != nil {
 		return true, E.Cause(err, "clear node identity")

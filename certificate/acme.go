@@ -43,7 +43,7 @@ func (m *Manager) account() (*ecdsa.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = filemanager.WriteFileAtomic(m.ctx, path, encoded, 0o600)
+	err = filemanager.WriteFile(m.ctx, path, encoded, 0o600)
 	if err != nil {
 		return nil, err
 	}

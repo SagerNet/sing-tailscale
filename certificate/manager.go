@@ -106,7 +106,7 @@ func (m *Manager) Get(ctx context.Context, name string, minValidity time.Duratio
 			return nil, err
 		}
 		data := append(fresh.PrivateKeyPEM, fresh.CertificatePEM...)
-		err = filemanager.WriteFileAtomic(m.ctx, m.path(domain)+".pair.pem", data, 0o600)
+		err = filemanager.WriteFile(m.ctx, m.path(domain)+".pair.pem", data, 0o600)
 		if err != nil {
 			return nil, E.Cause(err, "save certificate")
 		}

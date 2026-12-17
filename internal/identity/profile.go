@@ -21,7 +21,27 @@ type Profile struct {
 	NodeKey    key.NodePrivate `json:",omitzero"`
 }
 
-func Load(ctx context.Context, directory, server string) (*Profile, string, error) {
+func Open(ctx context.Context, directory, server string) (*Profile, *tailnetlock.Authority, error) {
+	profile, legacyID, err := load(ctx, directory, server)
+	if err != nil {
+		return nil, nil, err
+	}
+	authority, err := profile.Identity.Open(ctx, directory)
+	if err != nil {
+		return nil, nil, E.Cause(err, "open Tailnet Lock authority")
+	}
+	if legacyID != "" {
+		if err = authority.ImportLegacy(ctx, directory, legacyID); err != nil {
+			return nil, nil, E.Cause(err, "import Tailnet Lock authority")
+		}
+		if err = profile.Save(ctx, directory); err != nil {
+			return nil, nil, E.Cause(err, "migrate node identity")
+		}
+	}
+	return profile, authority, nil
+}
+
+func load(ctx context.Context, directory, server string) (*Profile, string, error) {
 	server = strings.TrimRight(server, "/")
 	if directory != "" {
 		data, err := filemanager.ReadFile(ctx, filepath.Join(directory, "identity.json"))
@@ -94,5 +114,5 @@ func (p *Profile) Save(ctx context.Context, directory string) error {
 	if err != nil {
 		return err
 	}
-	return filemanager.WriteFileAtomic(ctx, filepath.Join(directory, "identity.json"), data, 0o600)
+	return filemanager.WriteFile(ctx, filepath.Join(directory, "identity.json"), data, 0o600)
 }

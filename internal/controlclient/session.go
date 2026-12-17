@@ -71,18 +71,9 @@ func NewSession(ctx context.Context, options SessionOptions) (*Session, error) {
 	if options.Ephemeral {
 		options.StateDirectory = ""
 	}
-	profile, legacyID, err := identity.Load(ctx, options.StateDirectory, options.ServerURL)
+	profile, authority, err := identity.Open(ctx, options.StateDirectory, options.ServerURL)
 	if err != nil {
 		return nil, err
-	}
-	authority, err := profile.Identity.Open(ctx, options.StateDirectory)
-	if err != nil {
-		return nil, E.Cause(err, "open Tailnet Lock authority")
-	}
-	if legacyID != "" {
-		if err = authority.ImportLegacy(ctx, options.StateDirectory, legacyID); err != nil {
-			return nil, E.Cause(err, "import Tailnet Lock authority")
-		}
 	}
 	client, err := NewClient(Options{
 		SessionOptions: options,

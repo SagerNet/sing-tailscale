@@ -117,7 +117,7 @@ func (a *Authority) commit(ctx context.Context, current *history, disallowed []s
 		if err != nil {
 			return err
 		}
-		err = filemanager.WriteFileAtomic(ctx, a.path, data, 0o600)
+		err = filemanager.WriteFile(ctx, a.path, data, 0o600)
 		if err != nil {
 			return E.Cause(err, "write Tailnet Lock state")
 		}
